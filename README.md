@@ -2,7 +2,7 @@
 
 A Krita docker that picks colors in OKLCH, which Krita's own selectors do not offer (Krita 5.3.2: HSV, HSL, HSI, HSY' only). Equal steps in L look equally lighter whatever the hue, so value studies and palettes hold together.
 
-![](docs/docker.jpg)
+![](docs/docker.png)
 
 - **Ring:** hue, each at its most chromatic sRGB color. It never changes; sRGB red sits at 9 o'clock like Krita's own selector.
 - **Triangle:** points right, as Photoshop's wheel: the hue's most chromatic color at the right tip, white top-left, black bottom-left. Lightness is linear across it; chroma runs from the grey edge to the gamut edge, stretched per row so every in-gamut color of the hue fits. So the triangle is not to scale in chroma: equal distances are equal fractions of the gamut, not equal C.
