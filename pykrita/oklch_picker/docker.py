@@ -10,8 +10,7 @@
   is in the triangle, chroma is stretched per row to fill it.
 - Sliders, one row each: L and C drawn at the other two current values; h is
   fixed (each hue at its cusp) so the hue stays readable at low chroma.
-- Swatch: foreground over background, click the arrow (or the background) to
-  swap, the small pair to reset to black and white.
+- Swatch: foreground (outlined) over background; click the background to swap.
 Picks go to Krita's foreground color; a foreground color set elsewhere is
 read back about 4 times a second. Colors are sRGB (Krita converts them to the
 image's color space).
@@ -309,67 +308,43 @@ class LchSlider(QWidget):
 
 
 class FgBgSwatch(QWidget):
-    """Foreground over background, Photoshop style: swap arrow top-right, reset bottom-left."""
+    """Foreground over background; the foreground (active) one is outlined.
+    Clicking the background swaps them."""
     swap = pyqtSignal()
-    reset = pyqtSignal()
-    S = 28          # square size
+    S = 30          # square size
 
     def __init__(self, picker):
         super().__init__()
         self.picker = picker
         self.setFixedSize(46, 46)
-        self.setToolTip("Foreground / background. Arrow or background: swap. Small pair: black and white.")
+        self.setToolTip("Foreground / background. Click the background to swap.")
 
     def _rects(self):
         s = self.S
         fg = QRectF(1, 1, s, s)
         bg = QRectF(self.width() - s - 1, self.height() - s - 1, s, s)
-        arrow = QRectF(s + 2, 0, self.width() - s - 2, self.height() - s - 2)
-        reset = QRectF(0, s + 3, self.width() - s - 3, self.height() - s - 3)
-        return fg, bg, arrow, reset
+        return fg, bg
 
     def paintEvent(self, _event):
-        fg_r, bg_r, arrow, reset = self._rects()
+        fg_r, bg_r = self._rects()
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        frame = QPen(self.palette().mid().color(), 1)
-
-        def square(rect, rgb):
-            p.setPen(frame)
-            p.setBrush(QColor.fromRgbF(*rgb))
-            p.drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5))
-
-        square(bg_r, self.picker.bg_rgb)
-        square(fg_r, oklab.oklch_to_srgb(*self.picker.lch))
-
-        # Swap: a corner arrow with a head at each end.
-        p.setPen(QPen(self.palette().windowText().color(), 1.2))
+        p.setPen(QPen(self.palette().mid().color(), 1))
+        p.setBrush(QColor.fromRgbF(*self.picker.bg_rgb))
+        p.drawRect(bg_r.adjusted(0.5, 0.5, -0.5, -0.5))
+        # Active color: dark outline outside, light inside, like the markers.
+        p.setPen(QPen(QColor(0, 0, 0), 1))
+        p.setBrush(QColor.fromRgbF(*oklab.oklch_to_srgb(*self.picker.lch)))
+        p.drawRect(fg_r.adjusted(0.5, 0.5, -0.5, -0.5))
+        p.setPen(QPen(QColor(255, 255, 255, 230), 1))
         p.setBrush(Qt.NoBrush)
-        x0, y0 = arrow.left() + 3, arrow.top() + 3
-        x1, y1 = arrow.right() - 3, arrow.bottom() - 3
-        path = QPainterPath(QPointF(x0, y0))
-        path.quadTo(QPointF(x1, y0), QPointF(x1, y1))
-        p.drawPath(path)
-        p.drawLine(QPointF(x0, y0), QPointF(x0 + 3, y0 - 2.5))
-        p.drawLine(QPointF(x0, y0), QPointF(x0 + 3, y0 + 2.5))
-        p.drawLine(QPointF(x1, y1), QPointF(x1 - 2.5, y1 - 3))
-        p.drawLine(QPointF(x1, y1), QPointF(x1 + 2.5, y1 - 3))
-
-        # Reset: a tiny black-over-white pair.
-        m = min(reset.width(), reset.height()) * 0.6
-        b = QRectF(reset.left() + 2 + m * 0.4, reset.top() + 1 + m * 0.4, m, m)
-        a = QRectF(reset.left() + 2, reset.top() + 1, m, m)
-        square(b, (1.0, 1.0, 1.0))
-        square(a, (0.0, 0.0, 0.0))
+        p.drawRect(fg_r.adjusted(1.5, 1.5, -1.5, -1.5))
 
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
-        fg_r, bg_r, arrow, reset = self._rects()
+        fg_r, bg_r = self._rects()
         pos = QPointF(e.pos())
-        if reset.contains(pos):
-            self.reset.emit()
-        elif arrow.contains(pos) or (bg_r.contains(pos) and not fg_r.contains(pos)):
+        if bg_r.contains(pos) and not fg_r.contains(pos):
             self.swap.emit()
 
 
@@ -395,7 +370,6 @@ class OklchDocker(DockWidget):
         bottom.setSpacing(10)
         self.swatch = FgBgSwatch(self)
         self.swatch.swap.connect(lambda: self._krita_action("toggle_fg_bg"))
-        self.swatch.reset.connect(lambda: self._krita_action("reset_fg_bg"))
         bottom.addWidget(self.swatch, 0, Qt.AlignVCenter)
         rows = QVBoxLayout()
         rows.setSpacing(4)
