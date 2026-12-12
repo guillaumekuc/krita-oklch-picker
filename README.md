@@ -7,8 +7,8 @@ A Krita docker that picks colors in OKLCH, which Krita's own selectors do not of
 - **Ring:** hue, each at its most chromatic sRGB color. It never changes; sRGB red sits at 9 o'clock like Krita's own selector.
 - **Triangle:** points right, as Photoshop's wheel: the hue's most chromatic color at the right tip, white top-left, black bottom-left. Lightness is linear across it; chroma runs from the grey edge to the gamut edge, stretched per row so every in-gamut color of the hue fits. So the triangle is not to scale in chroma: equal distances are equal fractions of the gamut, not equal C.
 - **Sliders:** L, C, h, one row each, with the value on the right (type to set it). L and C are drawn at the current other values (C ends at the gamut maximum); h is fixed, so the hue stays readable at low chroma.
-- **Swatch:** foreground (outlined, the active color) over background. Click the background to swap them.
-- **Sync:** picks set Krita's foreground color. A foreground color set elsewhere (other selectors, color sampler) is read back about 4 times a second; greys keep the last hue. Moving L or h keeps the chroma you asked for when the gamut allows it again.
+- **Swatch:** foreground and background. Click one to edit it with the picker: it comes to the front, outlined. Nothing is swapped: Krita still paints with the foreground.
+- **Sync:** picks set the active one of Krita's foreground and background colors. A color set elsewhere (other selectors, color sampler) is read back about 4 times a second; greys keep the last hue. Moving L or h keeps the chroma you asked for when the gamut allows it again.
 
 Colors are sRGB: Krita converts them to the image's color space. Pure Python, no numpy (Krita ships none).
 

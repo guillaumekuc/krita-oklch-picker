@@ -10,8 +10,9 @@
   is in the triangle, chroma is stretched per row to fill it.
 - Sliders, one row each: L and C drawn at the other two current values; h is
   fixed (each hue at its cusp) so the hue stays readable at low chroma.
-- Swatch: foreground (outlined) over background; click the background to swap.
-Picks go to Krita's foreground color; a foreground color set elsewhere is
+- Swatch: foreground and background; click one to edit it here (it comes to the
+  front, outlined). Nothing is swapped: Krita still paints with the foreground.
+Picks go to the active one of Krita's two colors; a color set elsewhere is
 read back about 4 times a second. Colors are sRGB (Krita converts them to the
 image's color space).
 """
@@ -308,16 +309,17 @@ class LchSlider(QWidget):
 
 
 class FgBgSwatch(QWidget):
-    """Foreground over background; the foreground (active) one is outlined.
-    Clicking the background swaps them."""
-    swap = pyqtSignal()
+    """Foreground (top-left) and background (bottom-right). Clicking one makes it the
+    color the picker edits: it comes to the front, outlined. Nothing is swapped, and
+    Krita still paints with the foreground."""
+    activate = pyqtSignal(str)   # "fg" or "bg"
     S = 30          # square size
 
     def __init__(self, picker):
         super().__init__()
         self.picker = picker
         self.setFixedSize(46, 46)
-        self.setToolTip("Foreground / background. Click the background to swap.")
+        self.setToolTip("Click foreground or background to edit it here. Painting still uses the foreground.")
 
     def _rects(self):
         s = self.S
@@ -327,25 +329,35 @@ class FgBgSwatch(QWidget):
 
     def paintEvent(self, _event):
         fg_r, bg_r = self._rects()
+        picker = self.picker
+        own = oklab.oklch_to_srgb(*picker.lch)
+        rects = {"fg": fg_r, "bg": bg_r}
+        active = picker.active
+        inactive = "bg" if active == "fg" else "fg"
         p = QPainter(self)
         p.setPen(QPen(self.palette().mid().color(), 1))
-        p.setBrush(QColor.fromRgbF(*self.picker.bg_rgb))
-        p.drawRect(bg_r.adjusted(0.5, 0.5, -0.5, -0.5))
-        # Active color: dark outline outside, light inside, like the markers.
+        p.setBrush(QColor.fromRgbF(*picker.other_rgb))
+        p.drawRect(rects[inactive].adjusted(0.5, 0.5, -0.5, -0.5))
+        # Active color in front: dark outline outside, light inside, like the markers.
         p.setPen(QPen(QColor(0, 0, 0), 1))
-        p.setBrush(QColor.fromRgbF(*oklab.oklch_to_srgb(*self.picker.lch)))
-        p.drawRect(fg_r.adjusted(0.5, 0.5, -0.5, -0.5))
+        p.setBrush(QColor.fromRgbF(*own))
+        p.drawRect(rects[active].adjusted(0.5, 0.5, -0.5, -0.5))
         p.setPen(QPen(QColor(255, 255, 255, 230), 1))
         p.setBrush(Qt.NoBrush)
-        p.drawRect(fg_r.adjusted(1.5, 1.5, -1.5, -1.5))
+        p.drawRect(rects[active].adjusted(1.5, 1.5, -1.5, -1.5))
 
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
         fg_r, bg_r = self._rects()
         pos = QPointF(e.pos())
-        if bg_r.contains(pos) and not fg_r.contains(pos):
-            self.swap.emit()
+        front = self.picker.active
+        if (fg_r if front == "fg" else bg_r).contains(pos):
+            return                      # already active (the front square wins the overlap)
+        if fg_r.contains(pos):
+            self.activate.emit("fg")
+        elif bg_r.contains(pos):
+            self.activate.emit("bg")
 
 
 class OklchDocker(DockWidget):
@@ -355,7 +367,8 @@ class OklchDocker(DockWidget):
         self.lch = (0.7, 0.12, 250.0)
         self.want_c = 0.12        # chroma asked for; shown C is clipped to the gamut
         self.sent_rgb = None      # last color sent to Krita, to ignore its echo
-        self.bg_rgb = (1.0, 1.0, 1.0)
+        self.active = "fg"        # which of Krita's two colors this picker edits
+        self.other_rgb = (1.0, 1.0, 1.0)   # the one it does not
 
         root = QWidget(self)
         lay = QVBoxLayout(root)
@@ -369,7 +382,7 @@ class OklchDocker(DockWidget):
         bottom.setContentsMargins(2, 4, 2, 0)
         bottom.setSpacing(10)
         self.swatch = FgBgSwatch(self)
-        self.swatch.swap.connect(lambda: self._krita_action("toggle_fg_bg"))
+        self.swatch.activate.connect(self._set_active)
         bottom.addWidget(self.swatch, 0, Qt.AlignVCenter)
         rows = QVBoxLayout()
         rows.setSpacing(4)
@@ -446,39 +459,52 @@ class OklchDocker(DockWidget):
         win = Krita.instance().activeWindow()
         return win.activeView() if win else None
 
-    def _krita_action(self, name):
-        action = Krita.instance().action(name)
-        if action is not None:
-            action.trigger()
-            self._poll_krita()
+    def _set_active(self, which):
+        if which == self.active:
+            return
+        old = oklab.oklch_to_srgb(*self.lch)
+        self.active = which
+        self.sent_rgb = None
+        if not self._poll_krita(force=True):        # no canvas: swap what we hold
+            new, self.other_rgb = self.other_rgb, old
+            L, C, h = oklab.srgb_to_oklch(*new, hue_if_grey=self.lch[2])
+            self.want_c = C
+            self.set_lch(L, C, h, send=False)
 
     def _send(self, rgb):
         view = self._view()
         if view is None or view.canvas() is None:
             return
-        view.setForeGroundColor(ManagedColor.fromQColor(QColor.fromRgbF(*rgb), view.canvas()))
+        color = ManagedColor.fromQColor(QColor.fromRgbF(*rgb), view.canvas())
+        if self.active == "fg":
+            view.setForeGroundColor(color)
+        else:
+            view.setBackGroundColor(color)
         self.sent_rgb = rgb
 
-    def _poll_krita(self):
-        if not self.isVisible():
-            return
+    def _poll_krita(self, force=False):
+        """Read Krita's colors; the active one drives the picker. False if no canvas."""
+        if not force and not self.isVisible():
+            return False
         view = self._view()
         if view is None or view.canvas() is None:
-            return
+            return False
+        f = view.foregroundColor().colorForCanvas(view.canvas())
         b = view.backgroundColor().colorForCanvas(view.canvas())
+        fg = (f.redF(), f.greenF(), f.blueF())
         bg = (b.redF(), b.greenF(), b.blueF())
-        if bg != self.bg_rgb:
-            self.bg_rgb = bg
+        rgb, other = (fg, bg) if self.active == "fg" else (bg, fg)
+        if other != self.other_rgb:
+            self.other_rgb = other
             self.swatch.update()
-        q = view.foregroundColor().colorForCanvas(view.canvas())
-        rgb = (q.redF(), q.greenF(), q.blueF())
         ref = self.sent_rgb or oklab.oklch_to_srgb(*self.lch)
-        if max(abs(a - b) for a, b in zip(rgb, ref)) <= 1.5 / 255:
-            return   # our own color, or the same one
+        if not force and max(abs(a - b) for a, b in zip(rgb, ref)) <= 1.5 / 255:
+            return True   # our own color, or the same one
         self.sent_rgb = None
         L, C, h = oklab.srgb_to_oklch(*rgb, hue_if_grey=self.lch[2])
         self.want_c = C
         self.set_lch(L, C, h, send=False)
+        return True
 
     def canvasChanged(self, canvas):
         pass
