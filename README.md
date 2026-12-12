@@ -2,7 +2,7 @@
 
 A Krita docker that picks colors in OKLCH, which Krita's own selectors do not offer (Krita 5.3.2: HSV, HSL, HSI, HSY' only). Equal steps in L look equally lighter whatever the hue, so value studies and palettes hold together.
 
-![](docs/docker.png)
+![](docs/docker.jpg)
 
 - **Square:** lightness (up) × chroma (right) at the current hue. The colored area is exactly the sRGB gamut: outside it the square shows the panel background.
 - **Strip:** hue, at the current lightness and chroma (clipped to the gamut).
