@@ -34,6 +34,15 @@ class OklabTest(unittest.TestCase):
             self.assertTrue(oklab.in_gamut(oklab.oklch_to_linear(L, c, h)))
             self.assertFalse(oklab.in_gamut(oklab.oklch_to_linear(L, c + 0.01, h)))
 
+    def test_cusp(self):
+        # sRGB red is the most chromatic color at its own hue
+        L, C = oklab.cusp(29.2338)
+        self.assertAlmostEqual(L, 0.628, places=2)
+        self.assertAlmostEqual(C, 0.2577, places=2)
+        # blue's cusp is dark, yellow's is light
+        self.assertLess(oklab.cusp(264.05)[0], 0.5)
+        self.assertGreater(oklab.cusp(109.77)[0], 0.9)
+
     def test_grey_keeps_hue(self):
         self.assertEqual(oklab.srgb_to_oklch(0.5, 0.5, 0.5, hue_if_grey=123.0)[2], 123.0)
 

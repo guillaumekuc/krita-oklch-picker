@@ -80,6 +80,25 @@ def max_chroma(L, h, steps=16):
     return lo
 
 
+def cusp(h, iterations=32):
+    """(L, C) of the most chromatic sRGB color at this hue (golden-section search on L)."""
+    g = (math.sqrt(5) - 1) / 2
+    lo, hi = 0.0, 1.0
+    a, b = hi - g * (hi - lo), lo + g * (hi - lo)
+    fa, fb = max_chroma(a, h), max_chroma(b, h)
+    for _ in range(iterations):
+        if fa < fb:
+            lo, a, fa = a, b, fb
+            b = lo + g * (hi - lo)
+            fb = max_chroma(b, h)
+        else:
+            hi, b, fb = b, a, fa
+            a = hi - g * (hi - lo)
+            fa = max_chroma(a, h)
+    L = (lo + hi) / 2
+    return L, max_chroma(L, h)
+
+
 def to_hex(rgb):
     return "#" + "".join("%02x" % round(c * 255) for c in rgb)
 
