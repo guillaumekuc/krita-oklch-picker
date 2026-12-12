@@ -4,11 +4,10 @@ A Krita docker that picks colors in OKLCH, which Krita's own selectors do not of
 
 ![](docs/docker.jpg)
 
-- **Square:** lightness (up) × chroma (right) at the current hue. The colored area is exactly the sRGB gamut: outside it the square shows the panel background.
-- **Strip:** hue, at the current lightness and chroma (clipped to the gamut).
-- **Fields:** L (%), C, h. C is clipped to the most the gamut allows at that L and h (tooltip shows the maximum).
-- **Text field:** shows `oklch(L% C h)` and `#rrggbb`; type or paste either and press Enter.
-- **Sync:** picks set Krita's foreground color. A foreground color set elsewhere (other selectors, color sampler) is read back about 4 times a second; greys keep the last hue.
+- **Ring:** hue, each at its most chromatic sRGB color. It never changes; sRGB red sits at 9 o'clock like Krita's own selector.
+- **Triangle:** black at the top, white bottom-left, the hue's most chromatic color bottom-right. Lightness is linear across it; chroma runs from the grey edge to the gamut edge, stretched per row so every in-gamut color of the hue fits. So the triangle is not to scale in chroma: equal distances are equal fractions of the gamut, not equal C.
+- **Sliders:** L, C, h, one row each, with the value on the right (type to set it). Each gradient is drawn at the other two current values; C ends at the gamut maximum.
+- **Sync:** picks set Krita's foreground color. A foreground color set elsewhere (other selectors, color sampler) is read back about 4 times a second; greys keep the last hue. Moving L or h keeps the chroma you asked for when the gamut allows it again.
 
 Colors are sRGB: Krita converts them to the image's color space. Pure Python, no numpy (Krita ships none).
 
