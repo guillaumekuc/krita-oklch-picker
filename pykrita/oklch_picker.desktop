@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=oklch_picker
+X-Python-2-Compatible=false
+Name=OKLCH Color Picker
+Comment=Color picker docker in OKLCH: lightness x chroma square, hue strip, gamut edge
