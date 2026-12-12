@@ -2,8 +2,9 @@
 
 - Ring: hue, each at its most chromatic sRGB color; fixed, like Krita's ring.
   sRGB red sits at 9 o'clock and hue runs clockwise, as in Krita's selector.
-- Triangle: fixed, black at the top, white bottom-left, the hue's most
-  chromatic color (its cusp) bottom-right. Lightness is linear across it, so
+- Triangle: fixed, pointing right as in Photoshop's wheel: the hue's most
+  chromatic color (its cusp) at the right tip, white top-left, black
+  bottom-left. Lightness is linear across it, so
   lines of equal L are straight; chroma runs from the grey edge (0) to the two
   outer edges (the sRGB gamut edge at that L). Every in-gamut color of the hue
   is in the triangle, chroma is stretched per row to fill it.
@@ -113,9 +114,10 @@ class HueTriangle(QWidget):
         R = min(cx, cy) - 2
         T = max(10.0, R * 0.14)
         r = R - T - 4
-        K = QPointF(cx, cy - r)
-        W = QPointF(cx - r * math.cos(math.pi / 6), cy + r / 2)
-        Cu = QPointF(cx + r * math.cos(math.pi / 6), cy + r / 2)
+        # Points right, as Photoshop's wheel: cusp right, white top-left, black bottom-left.
+        K = QPointF(cx - r / 2, cy + r * math.cos(math.pi / 6))
+        W = QPointF(cx - r / 2, cy - r * math.cos(math.pi / 6))
+        Cu = QPointF(cx + r, cy)
         return QPointF(cx, cy), R, T, K, W, Cu
 
     def to_point(self, L, C):
@@ -151,9 +153,13 @@ class HueTriangle(QWidget):
         return min(1.0, max(0.0, L)), min(1.0, max(0.0, u))
 
     # --- painting -----------------------------------------------------------
+    @staticmethod
+    def _bounds(*pts):
+        xs, ys = [q.x() for q in pts], [q.y() for q in pts]
+        return min(xs), min(ys), max(xs), max(ys)
+
     def _render_triangle(self, K, W, Cu, h):
-        left, right = W.x(), Cu.x()
-        top, bottom = K.y(), W.y()
+        left, top, right, bottom = self._bounds(K, W, Cu)
         scale = TRI_RES / max(1.0, right - left)
         iw = TRI_RES
         ih = max(2, int((bottom - top) * scale))
@@ -187,7 +193,8 @@ class HueTriangle(QWidget):
         p.fillPath(ring, grad)
 
         # Triangle.
-        key = (h, round(W.x()), round(Cu.x()), round(K.y()), round(W.y()))
+        left, top, right, bottom = self._bounds(K, W, Cu)
+        key = (h, round(left), round(top), round(right), round(bottom))
         if self.image_key != key:
             self.image = self._render_triangle(K, W, Cu, h)
             self.image_key = key
@@ -196,7 +203,7 @@ class HueTriangle(QWidget):
         tri.closeSubpath()
         p.save()
         p.setClipPath(tri)
-        p.drawImage(QRectF(W.x(), K.y(), Cu.x() - W.x(), W.y() - K.y()), self.image)
+        p.drawImage(QRectF(left, top, right - left, bottom - top), self.image)
         p.restore()
 
         # Markers.
