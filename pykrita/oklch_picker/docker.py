@@ -47,6 +47,7 @@ def ring_stops():
 
 
 _seam = None
+_hue_strip = [None]
 
 
 def ring_seam_color():
@@ -243,7 +244,7 @@ class HueTriangle(QWidget):
 
 
 class LchSlider(QWidget):
-    """One of L, C, h: its gradient is drawn at the other two current values."""
+    """One of L, C, h. L and C are drawn at the other two current values; h is fixed."""
     moved = pyqtSignal(float)
     RANGES = {"L": (0.0, 1.0), "C": (0.0, oklab.C_MAX), "h": (0.0, 360.0)}
 
@@ -267,6 +268,15 @@ class LchSlider(QWidget):
         r = QRectF(self.rect())
         p.fillRect(r, self.palette().window().color().darker(120))
         end = 1.0
+        if self.kind == "h":
+            if _hue_strip[0] is None:
+                img = QImage(len(ring_stops()), 1, QImage.Format_RGB32)
+                for i, (_hh, rgb) in enumerate(ring_stops()):
+                    img.setPixel(i, 0, _argb(rgb))
+                _hue_strip[0] = img
+            p.drawImage(r, _hue_strip[0])
+            _marker_line(p, QPointF(self._x(h), 0), QPointF(self._x(h), self.height()))
+            return
         if self.kind == "C":
             end = oklab.max_chroma(L, h) / oklab.C_MAX
         img = QImage(SLIDER_RES, 1, QImage.Format_RGB32)
@@ -274,10 +284,8 @@ class LchSlider(QWidget):
             v = self.lo + (self.hi - self.lo) * end * i / (SLIDER_RES - 1)
             if self.kind == "L":
                 rgb = oklab.oklch_to_srgb(v, min(want_c, oklab.max_chroma(v, h)), h)
-            elif self.kind == "C":
-                rgb = oklab.oklch_to_srgb(L, v, h)
             else:
-                rgb = oklab.oklch_to_srgb(L, min(want_c, oklab.max_chroma(L, v)), v)
+                rgb = oklab.oklch_to_srgb(L, v, h)
             img.setPixel(i, 0, _argb(rgb))
         p.drawImage(QRectF(r.x(), r.y(), r.width() * end, r.height()), img)
         value = {"L": L, "C": C, "h": h}[self.kind]
