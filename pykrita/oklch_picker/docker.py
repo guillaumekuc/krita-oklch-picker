@@ -8,7 +8,10 @@
   lines of equal L are straight; chroma runs from the grey edge (0) to the two
   outer edges (the sRGB gamut edge at that L). Every in-gamut color of the hue
   is in the triangle, chroma is stretched per row to fill it.
-- Sliders, one row each: L, C, h, each gradient drawn at the other two values.
+- Sliders, one row each: L and C drawn at the other two current values; h is
+  fixed (each hue at its cusp) so the hue stays readable at low chroma.
+- Swatch: foreground over background, click the arrow (or the background) to
+  swap, the small pair to reset to black and white.
 Picks go to Krita's foreground color; a foreground color set elsewhere is
 read back about 4 times a second. Colors are sRGB (Krita converts them to the
 image's color space).
@@ -305,6 +308,71 @@ class LchSlider(QWidget):
             self._pick(e.pos())
 
 
+class FgBgSwatch(QWidget):
+    """Foreground over background, Photoshop style: swap arrow top-right, reset bottom-left."""
+    swap = pyqtSignal()
+    reset = pyqtSignal()
+    S = 28          # square size
+
+    def __init__(self, picker):
+        super().__init__()
+        self.picker = picker
+        self.setFixedSize(46, 46)
+        self.setToolTip("Foreground / background. Arrow or background: swap. Small pair: black and white.")
+
+    def _rects(self):
+        s = self.S
+        fg = QRectF(1, 1, s, s)
+        bg = QRectF(self.width() - s - 1, self.height() - s - 1, s, s)
+        arrow = QRectF(s + 2, 0, self.width() - s - 2, self.height() - s - 2)
+        reset = QRectF(0, s + 3, self.width() - s - 3, self.height() - s - 3)
+        return fg, bg, arrow, reset
+
+    def paintEvent(self, _event):
+        fg_r, bg_r, arrow, reset = self._rects()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        frame = QPen(self.palette().mid().color(), 1)
+
+        def square(rect, rgb):
+            p.setPen(frame)
+            p.setBrush(QColor.fromRgbF(*rgb))
+            p.drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5))
+
+        square(bg_r, self.picker.bg_rgb)
+        square(fg_r, oklab.oklch_to_srgb(*self.picker.lch))
+
+        # Swap: a corner arrow with a head at each end.
+        p.setPen(QPen(self.palette().windowText().color(), 1.2))
+        p.setBrush(Qt.NoBrush)
+        x0, y0 = arrow.left() + 3, arrow.top() + 3
+        x1, y1 = arrow.right() - 3, arrow.bottom() - 3
+        path = QPainterPath(QPointF(x0, y0))
+        path.quadTo(QPointF(x1, y0), QPointF(x1, y1))
+        p.drawPath(path)
+        p.drawLine(QPointF(x0, y0), QPointF(x0 + 3, y0 - 2.5))
+        p.drawLine(QPointF(x0, y0), QPointF(x0 + 3, y0 + 2.5))
+        p.drawLine(QPointF(x1, y1), QPointF(x1 - 2.5, y1 - 3))
+        p.drawLine(QPointF(x1, y1), QPointF(x1 + 2.5, y1 - 3))
+
+        # Reset: a tiny black-over-white pair.
+        m = min(reset.width(), reset.height()) * 0.6
+        b = QRectF(reset.left() + 2 + m * 0.4, reset.top() + 1 + m * 0.4, m, m)
+        a = QRectF(reset.left() + 2, reset.top() + 1, m, m)
+        square(b, (1.0, 1.0, 1.0))
+        square(a, (0.0, 0.0, 0.0))
+
+    def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        fg_r, bg_r, arrow, reset = self._rects()
+        pos = QPointF(e.pos())
+        if reset.contains(pos):
+            self.reset.emit()
+        elif arrow.contains(pos) or (bg_r.contains(pos) and not fg_r.contains(pos)):
+            self.swap.emit()
+
+
 class OklchDocker(DockWidget):
     def __init__(self):
         super().__init__()
@@ -312,6 +380,7 @@ class OklchDocker(DockWidget):
         self.lch = (0.7, 0.12, 250.0)
         self.want_c = 0.12        # chroma asked for; shown C is clipped to the gamut
         self.sent_rgb = None      # last color sent to Krita, to ignore its echo
+        self.bg_rgb = (1.0, 1.0, 1.0)
 
         root = QWidget(self)
         lay = QVBoxLayout(root)
@@ -321,13 +390,25 @@ class OklchDocker(DockWidget):
         self.wheel.picked.connect(self._from_wheel)
         lay.addWidget(self.wheel, 1)
 
+        bottom = QHBoxLayout()
+        bottom.setContentsMargins(2, 4, 2, 0)
+        bottom.setSpacing(10)
+        self.swatch = FgBgSwatch(self)
+        self.swatch.swap.connect(lambda: self._krita_action("toggle_fg_bg"))
+        self.swatch.reset.connect(lambda: self._krita_action("reset_fg_bg"))
+        bottom.addWidget(self.swatch, 0, Qt.AlignVCenter)
+        rows = QVBoxLayout()
+        rows.setSpacing(4)
+        bottom.addLayout(rows, 1)
+        lay.addLayout(bottom)
+
         self.sliders, self.spins = {}, {}
-        for kind, label, decimals, suffix, scale in (("L", "L", 1, "%", 100), ("C", "C", 3, "", 1),
-                                                     ("h", "h", 1, "°", 1)):
+        for kind, decimals, unit, scale in (("L", 1, "%", 100), ("C", 3, "", 1), ("h", 1, "\u00b0", 1)):
             row = QHBoxLayout()
-            row.setSpacing(6)
-            lab = QLabel(label)
+            row.setSpacing(8)
+            lab = QLabel(kind)
             lab.setFixedWidth(10)
+            lab.setAlignment(Qt.AlignCenter)
             slider = LchSlider(self, kind)
             slider.moved.connect(lambda v, k=kind: self._from_slider(k, v))
             spin = QDoubleSpinBox()
@@ -335,15 +416,18 @@ class OklchDocker(DockWidget):
             lo, hi = LchSlider.RANGES[kind]
             spin.setRange(lo * scale, hi * scale)
             spin.setDecimals(decimals)
-            spin.setSuffix(suffix)
             spin.setKeyboardTracking(False)
-            spin.setFixedWidth(58)
+            spin.setFixedWidth(48)
             spin.setAlignment(Qt.AlignRight)
             spin.valueChanged.connect(lambda v, k=kind, sc=scale: self._from_slider(k, v / sc))
+            unit_lab = QLabel(unit)
+            unit_lab.setFixedWidth(12)
             row.addWidget(lab)
             row.addWidget(slider, 1)
             row.addWidget(spin)
-            lay.addLayout(row)
+            row.addSpacing(-4)
+            row.addWidget(unit_lab)
+            rows.addLayout(row)
             self.sliders[kind], self.spins[kind] = slider, (spin, scale)
         self.setWidget(root)
 
@@ -364,6 +448,7 @@ class OklchDocker(DockWidget):
             self.sliders[kind].update()
         self.spins["C"][0].setToolTip("Max in sRGB at this L and h: %.3f" % oklab.max_chroma(L, h))
         self.wheel.update()
+        self.swatch.update()
         if send:
             self._send(oklab.oklch_to_srgb(*self.lch))
 
@@ -387,6 +472,12 @@ class OklchDocker(DockWidget):
         win = Krita.instance().activeWindow()
         return win.activeView() if win else None
 
+    def _krita_action(self, name):
+        action = Krita.instance().action(name)
+        if action is not None:
+            action.trigger()
+            self._poll_krita()
+
     def _send(self, rgb):
         view = self._view()
         if view is None or view.canvas() is None:
@@ -400,6 +491,11 @@ class OklchDocker(DockWidget):
         view = self._view()
         if view is None or view.canvas() is None:
             return
+        b = view.backgroundColor().colorForCanvas(view.canvas())
+        bg = (b.redF(), b.greenF(), b.blueF())
+        if bg != self.bg_rgb:
+            self.bg_rgb = bg
+            self.swatch.update()
         q = view.foregroundColor().colorForCanvas(view.canvas())
         rgb = (q.redF(), q.greenF(), q.blueF())
         ref = self.sent_rgb or oklab.oklch_to_srgb(*self.lch)
